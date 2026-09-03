@@ -2,7 +2,7 @@
 
 # Multi-Cloud DB Manager
 
-### One console for every database, across every cloud.
+### One console for every database,redis and Clickhouse across every cloud.
 
 A web-based PostgreSQL and Redis management tool for querying multiple database instances across cloud providers **simultaneously** — with role-based access, full audit trails, and release verification built in.
 
