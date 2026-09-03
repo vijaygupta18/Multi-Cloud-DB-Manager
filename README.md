@@ -68,7 +68,7 @@ Managing PostgreSQL across AWS, GCP, or any cloud means juggling connections, cr
 │ Dynamic configuration              │ Add clouds and databases via JSON — zero code changes    │
 │ Async query engine                 │ Non‑blocking execution with progress + cancellation      │
 │ Multi‑statement support            │ Batches separated by ';' with per‑statement results      │
-│ Role‑based access                  │ MASTER / USER / READER with granular SQL control         │
+│ Role‑based access                  │ 5 roles (MASTER → READER) with per‑statement SQL control │
 │ Password‑protected ops             │ DROP, TRUNCATE, DELETE, ALTER require MASTER password    │
 │ Query history & audit              │ Full execution log with filtering and pagination         │
 │ Env variable substitution          │ ${VAR_NAME} in config for secure credential management   │
@@ -127,7 +127,7 @@ Managing PostgreSQL across AWS, GCP, or any cloud means juggling connections, cr
 |---|---|
 | **User registration** | Self‑service signup, requires MASTER activation |
 | **Activate / deactivate** | Enable or disable user accounts |
-| **Role assignment** | Promote or demote between MASTER / USER / READER |
+| **Role assignment** | Promote or demote between MASTER / USER / READER / RELEASE_MANAGER / CKH_MANAGER |
 | **User search** | Search by username, name, or email |
 | **User deletion** | Remove accounts (cannot delete MASTER users) |
 
@@ -162,6 +162,13 @@ Managing PostgreSQL across AWS, GCP, or any cloud means juggling connections, cr
 <tr><td>Cancel any user's query</td><td align="center">✓</td><td align="center">—</td><td align="center">—</td></tr>
 </tbody>
 </table>
+
+**Specialised roles** <sub>(added in migrations `002` / `003`)</sub>
+
+| Role | Postgres | Redis | ClickHouse |
+|---|---|---|---|
+| `RELEASE_MANAGER` | Per‑statement allowlist: `SELECT` / `EXPLAIN`, `CREATE TABLE`, `CREATE INDEX CONCURRENTLY`, `ALTER TABLE ADD COLUMN` (with `DEFAULT` if `NOT NULL`), `ALTER TABLE ADD CONSTRAINT` | Same as USER (read + write + SCAN) | — |
+| `CKH_MANAGER` | — | — | Sync + ad‑hoc query (`/api/clickhouse/*`, shared with MASTER) |
 
 > ⚠ **Blocked for all roles** (including MASTER)
 > SQL → `DROP/CREATE DATABASE`, `DROP/CREATE SCHEMA`, `ALTER/CREATE/DROP ROLE`, `ALTER/CREATE/DROP USER`
@@ -407,7 +414,7 @@ Open → **http://localhost:5173**
 | `password_hash` | `TEXT` | bcrypt hash |
 | `email` | `VARCHAR(255)` | Unique email |
 | `name` | `VARCHAR(255)` | Display name |
-| `role` | `VARCHAR(50)` | `MASTER`, `USER`, or `READER` |
+| `role` | `VARCHAR(50)` | `MASTER`, `USER`, `READER`, `RELEASE_MANAGER`, or `CKH_MANAGER` |
 | `is_active` | `BOOLEAN` | Account enabled (default: `false`) |
 | `created_at` | `TIMESTAMP` | Registration time |
 
@@ -500,7 +507,7 @@ kubectl apply -f k8s/
 | `GET` | `/api/auth/users/search?q=term` | Master | Search users by username, name, or email |
 | `POST` | `/api/auth/activate` | Master | Activate user accounts |
 | `POST` | `/api/auth/deactivate` | Master | Deactivate user accounts |
-| `POST` | `/api/auth/change-role` | Master | Change user role (MASTER/USER/READER) |
+| `POST` | `/api/auth/change-role` | Master | Change user role (any of the five roles) |
 | `POST` | `/api/auth/delete` | Master | Delete a user account |
 
 </details>
@@ -608,7 +615,7 @@ kubectl apply -f k8s/
 | `npm run dev` | Start with hot reload (nodemon + tsx, port 3000) |
 | `npm run build` | Compile TypeScript to `dist/` |
 | `npm start` | Run production build |
-| `npm run lint` | Lint with ESLint |
+| `npm run lint` | Lint with ESLint <sub>(no ESLint config is checked in yet — CI relies on `build` + `test`)</sub> |
 | `npm test` | Run tests with Vitest |
 
 **Frontend** <sub>(`cd frontend`)</sub>
@@ -618,7 +625,7 @@ kubectl apply -f k8s/
 | `npm run dev` | Vite dev server (port 5173) |
 | `npm run build` | Type‑check + production build |
 | `npm run preview` | Preview production build locally |
-| `npm run lint` | Lint with ESLint |
+| `npm run lint` | Lint with ESLint <sub>(no ESLint config is checked in yet — CI relies on `build` + `test`)</sub> |
 
 ### Project structure
 
@@ -628,7 +635,9 @@ dual-db-manager/
 │   ├── config/
 │   │   └── databases.json          ── Database connection config
 │   ├── migrations/
-│   │   └── 001_prod_schema.sql     ── Schema migrations
+│   │   ├── 001_prod_schema.sql     ── Base schema
+│   │   ├── 002_add_ckh_manager_role.sql
+│   │   └── 003_add_release_manager_role.sql
 │   ├── src/
 │   │   ├── config/
 │   │   │   └── database.ts         ── Connection pool management
@@ -676,8 +685,9 @@ dual-db-manager/
 1.  Fork the repository
 2.  Create a feature branch   git checkout -b feature/my-feature
 3.  Make your changes
-4.  Run linting               cd backend && npm run lint
-                              cd frontend && npm run lint
+4.  Build and test            cd backend && npm run build
+                              cd frontend && npm run build && npm test
+                              (CI runs the same checks on every push / PR)
 5.  Commit                    git commit -m "Add my feature"
 6.  Push                      git push origin feature/my-feature
 7.  Open a Pull Request

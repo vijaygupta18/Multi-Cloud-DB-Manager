@@ -81,3 +81,6 @@ ENV_VARS_NEEDED.md
 /master
 
 /.claude
+# Editor/tool backups
+*.bak
+*.bak[0-9]
